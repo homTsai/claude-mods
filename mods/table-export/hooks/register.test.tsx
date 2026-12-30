@@ -63,6 +63,8 @@ test('TSV、CSV、純文字', () => {
   expect(toCsv(table)).toBe('名稱,數量,備註\r\n蘋果,12,"a, ""b"""\r\nx | y,3,\r\n')
   expect(toText(table)).toBe(['名稱   數量   備註', '-----  ----  ------', '蘋果     12  a, "b"', 'x | y     3'].join('\n'))
   expect(displayWidth('中a✅')).toBe(5)
+  expect(displayWidth('⚠️')).toBe(2)
+  expect(displayWidth('✅\ufe0f')).toBe(2)
 })
 
 test('CSV 檔名去掉不允許的字元', () => {

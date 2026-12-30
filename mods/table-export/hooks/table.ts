@@ -180,9 +180,17 @@ export function toCsv(table: Table): string {
 /** 等寬字型下的顯示寬度：中日韓全形字與 emoji 算 2 */
 export function displayWidth(text: string): number {
   let width = 0
+  let last = 0
   for (const ch of text) {
+    // 變體選擇符 FE0F 會把前一個窄字元（例如 ⚠）變成兩格寬的 emoji
+    if (ch === '\ufe0f' && last === 1) {
+      width += 1
+      last = 2
+      continue
+    }
     if (/[\p{Mn}\p{Me}\u200d\ufe0f]/u.test(ch)) continue
-    width += /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\p{Emoji_Presentation}\u{20000}-\u{3fffd}]/u.test(ch) ? 2 : 1
+    last = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\p{Emoji_Presentation}\u{20000}-\u{3fffd}]/u.test(ch) ? 2 : 1
+    width += last
   }
   return width
 }
