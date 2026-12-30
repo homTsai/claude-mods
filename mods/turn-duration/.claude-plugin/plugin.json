@@ -1,0 +1,10 @@
+{
+  "name": "turn-duration",
+  "version": "0.1.0",
+  "description": "在 Claude 每輪的最後一則回覆下方顯示這一輪花了多少時間",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "homTsai"
+  }
+}

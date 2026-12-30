@@ -12,6 +12,10 @@
     {
       "name": "table-export",
       "source": "./mods/table-export"
+    },
+    {
+      "name": "turn-duration",
+      "source": "./mods/turn-duration"
     }
   ]
 }
