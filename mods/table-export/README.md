@@ -1,6 +1,6 @@
 # table-export
 
-Claude Code mod：Claude 的回覆含 markdown 表格時，在該則回覆下方顯示按鈕，把表格複製成圖片或表格，或存成 CSV。全部在本機執行，不經過模型，也不花 token。
+Claude Code mod：Claude 的回覆含 markdown 表格時，在該則回覆下方顯示按鈕，把表格複製成圖片或表格，或存成圖片檔、CSV。全部在本機執行，不經過模型，也不花 token。
 
 ## 功能
 
@@ -8,6 +8,7 @@ Claude Code mod：Claude 的回覆含 markdown 表格時，在該則回覆下方
 | --- | --- |
 | **複製圖片** | 把表格畫成白底 PNG 放進剪貼簿，可直接貼到聊天軟體、簡報或文件 |
 | **複製表格** | 同時放入 HTML 與 TSV：Word、Excel、Google 試算表等會貼成表格，純文字編輯器會貼成以 tab 分隔的文字 |
+| **更多** → **存成圖片** | 把同樣的圖片存成 PNG 檔，位置與檔名規則和 CSV 相同（副檔名為 `.png`） |
 | **更多** → **存成 CSV** | 存到使用者資料夾下的 `Downloads`（沒有的話存到使用者資料夾），檔名為 `table-<第一欄標題>-<日期時間>.csv`，UTF-8 含 BOM，Excel 可直接開啟 |
 | **更多** → **複製純文字** | 用空格對齊欄位的純文字表格，中文與 emoji 以兩格寬計算，適合貼到等寬字型的地方 |
 
@@ -18,7 +19,7 @@ Claude Code mod：Claude 的回覆含 markdown 表格時，在該則回覆下方
 
 ## 系統需求
 
-「複製圖片」與「複製表格」使用 Windows 內建的 Windows PowerShell 5.1（`powershell.exe`），只支援 Windows。「存成 CSV」不需要 PowerShell；「複製純文字」會先用 Claude Code 的剪貼簿功能，無法使用時才改用 PowerShell。
+「複製圖片」「存成圖片」與「複製表格」使用 Windows 內建的 Windows PowerShell 5.1（`powershell.exe`），只支援 Windows。「存成 CSV」不需要 PowerShell；「複製純文字」會先用 Claude Code 的剪貼簿功能，無法使用時才改用 PowerShell。
 
 ## 安裝
 

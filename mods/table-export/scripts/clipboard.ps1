@@ -1,12 +1,10 @@
-# table-export: puts a table on the Windows clipboard.
+# table-export: puts a table on the Windows clipboard, or saves it as a picture.
 # Reads one JSON object (ASCII, non-ASCII characters as \uXXXX) from stdin:
 #   { "mode": "image", "rows": [[...], ...], "align": ["left" | "center" | "right", ...] }  first row is the header
+#     with "file": "<path>" the PNG is saved there and the clipboard is left alone
 #   { "mode": "table", "html": "<table>...", "text": "TSV" }
 #   { "mode": "text",  "text": "..." }
-# -OutFile saves the image as a PNG file instead of using the clipboard (for testing).
 # Keep this file ASCII only: Windows PowerShell 5.1 reads scripts without a BOM as ANSI.
-param([string]$OutFile)
-
 $ErrorActionPreference = 'Stop'
 
 # WPF draws emoji in one color, so the common status symbols get theirs back here
@@ -146,8 +144,8 @@ try {
         'image' {
             Add-Type -AssemblyName PresentationCore, WindowsBase
             $png = New-TablePng @($payload.rows) @($payload.align)
-            if ($OutFile) {
-                [System.IO.File]::WriteAllBytes($OutFile, $png.ToArray())
+            if ($payload.file) {
+                [System.IO.File]::WriteAllBytes($payload.file, $png.ToArray())
                 exit 0
             }
             # Both formats: "PNG" for apps that read it, a bitmap for the rest

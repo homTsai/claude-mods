@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { asciiJson } from './register'
-import { csvName, displayWidth, parseTables, splitRow, toCsv, toHtml, toPlain, toText, toTsv } from './table'
+import { displayWidth, fileName, parseTables, splitRow, toCsv, toHtml, toPlain, toText, toTsv } from './table'
 import type { Table } from './table'
 
 const MARKDOWN = [
@@ -67,9 +67,10 @@ test('TSV、CSV、純文字', () => {
   expect(displayWidth('✅\ufe0f')).toBe(2)
 })
 
-test('CSV 檔名去掉不允許的字元', () => {
+test('檔名去掉不允許的字元', () => {
   const table = only('| a/b: `c`? |\n|---|\n| 1 |')
-  expect(csvName(table, new Date(2026, 0, 2, 3, 4, 5))).toBe('table-a b c-20260102-030405.csv')
+  expect(fileName(table, new Date(2026, 0, 2, 3, 4, 5), 'csv')).toBe('table-a b c-20260102-030405.csv')
+  expect(fileName(table, new Date(2026, 0, 2, 3, 4, 5), 'png')).toBe('table-a b c-20260102-030405.png')
 })
 
 test('傳給 PowerShell 的 JSON 只含 ASCII', () => {
@@ -126,16 +127,19 @@ test('有表格時保留原回覆並顯示三顆按鈕，按下後執行對應�
   await press('複製圖片')
   await press('複製表格')
   await press('更多')
-  expect(await labels()).toEqual(['複製圖片', '複製表格', '收起', '存成 CSV', '複製純文字'])
+  expect(await labels()).toEqual(['複製圖片', '複製表格', '收起', '存成圖片', '存成 CSV', '複製純文字'])
+  await press('存成圖片')
   await press('存成 CSV')
   await press('複製純文字')
 
-  expect(sent.map(s => s.mode)).toEqual(['image', 'table', 'text'])
+  expect(sent.map(s => s.mode)).toEqual(['image', 'table', 'image', 'text'])
+  expect(sent[0]?.file).toBeUndefined()
+  expect(sent[2]?.file).toMatch(/^C:\/Users\/me\/Downloads\/table-名稱-\d{8}-\d{6}\.png$/)
   expect(sent[0]?.rows).toEqual([['名稱', '數量', '備註'], ['蘋果', '12', 'a, "b"'], ['x | y', '3', '']])
   expect(files.length).toBe(1)
   expect(files[0]?.path.replace(/\\/g, '/')).toMatch(/^C:\/Users\/me\/Downloads\/table-名稱-\d{8}-\d{6}\.csv$/)
   expect(files[0]?.text.startsWith('\ufeff名稱,')).toBe(true)
-  expect(toasts.length).toBe(4)
+  expect(toasts.length).toBe(5)
   expect(toasts.some(t => t.includes('失敗'))).toBe(false)
 
   await press('收起')

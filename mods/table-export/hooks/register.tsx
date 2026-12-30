@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register, RenderSurface } from 'claude-code'
 
-import { csvName, parseTables, plainRows, toCsv, toHtml, toPlain, toText, toTsv } from './table'
+import { fileName, parseTables, plainRows, toCsv, toHtml, toPlain, toText, toTsv } from './table'
 import type { Table } from './table'
 
 /**
@@ -9,7 +9,7 @@ import type { Table } from './table'
  *
  * - 複製圖片：由 scripts/clipboard.ps1 以 WPF 畫成白底圖片，放進剪貼簿。
  * - 複製表格：同一支腳本把 HTML 與 TSV 一起放進剪貼簿，Word／Excel／試算表各取所需。
- * - 更多：展開「存成 CSV」與「複製純文字」。
+ * - 更多：展開「存成圖片」「存成 CSV」與「複製純文字」。
  */
 
 const expanded = atom({ plugin: 'table-export', key: 'expanded' } as const, [])
@@ -29,11 +29,12 @@ function reason(err: unknown): string {
 }
 
 type Payload =
-  | { mode: 'image'; rows: string[][]; align: Table['align'] }
+  /** 有 file 時存成該路徑的 PNG，不動剪貼簿 */
+  | { mode: 'image'; rows: string[][]; align: Table['align']; file?: string }
   | { mode: 'table'; html: string; text: string }
   | { mode: 'text'; text: string }
 
-/** 執行剪貼簿腳本；失敗時丟出錯誤 */
+/** 執行繪圖與剪貼簿腳本；失敗時丟出錯誤 */
 async function runScript($: Ctx, payload: Payload): Promise<void> {
   const script = `${$.plugin.root}/scripts/clipboard.ps1`
   const result = await $.process
@@ -53,18 +54,29 @@ async function copyText($: Ctx, text: string, surface: RenderSurface): Promise<v
   if (!copied?.isCopied) await runScript($, { mode: 'text', text })
 }
 
-/** 存到「下載」資料夾，沒有的話存到使用者資料夾；回傳完整路徑 */
-async function saveCsv($: Ctx, table: Table): Promise<string> {
+/** 新檔案的完整路徑：放在「下載」資料夾，沒有的話放在使用者資料夾 */
+async function newFilePath($: Ctx, table: Table, extension: 'csv' | 'png'): Promise<string> {
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
   if (!home) throw new Error('找不到使用者資料夾')
   const root = home.replace(/\\/g, '/').replace(/\/+$/, '')
   const downloads = `${root}/Downloads`
   const folder = (await $.fs.exists(downloads)) ? downloads : root
-  const path = `${folder}/${csvName(table, new Date(await $.clock.now()))}`
+  const path = `${folder}/${fileName(table, new Date(await $.clock.now()), extension)}`
   // 檔名含秒數，同一秒內重複按才會撞名
   if (await $.fs.exists(path)) throw new Error(`檔案已存在：${path}`)
+  return path
+}
+
+async function saveCsv($: Ctx, table: Table): Promise<string> {
+  const path = await newFilePath($, table, 'csv')
   // 開頭的 BOM 讓 Excel 以 UTF-8 開啟
   await $.fs.write(path, `\ufeff${toCsv(table)}`)
+  return path
+}
+
+async function saveImage($: Ctx, table: Table): Promise<string> {
+  const path = await newFilePath($, table, 'png')
+  await runScript($, { mode: 'image', rows: plainRows(table), align: table.align, file: path })
   return path
 }
 
@@ -105,6 +117,7 @@ export const register: Register = on => {
         await runScript($, { mode: 'table', html: toHtml(table), text: toTsv(table) })
         return '已複製表格'
       })
+      const savePng = act('存成圖片', async () => `已儲存 ${await saveImage($, table)}`)
       const save = act('存成 CSV', async () => `已儲存 ${await saveCsv($, table)}`)
       const copyPlain = act('複製純文字', async surface => {
         await copyText($, toText(table), surface)
@@ -126,6 +139,11 @@ export const register: Register = on => {
           <Button key={`more:${id}`} onPress={toggle}>
             {isOpen ? '收起' : '更多'}
           </Button>
+          {isOpen ? (
+            <Button key={`png:${id}`} onPress={savePng}>
+              存成圖片
+            </Button>
+          ) : null}
           {isOpen ? (
             <Button key={`csv:${id}`} onPress={save}>
               存成 CSV

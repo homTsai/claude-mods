@@ -1,7 +1,7 @@
 {
   "name": "table-export",
-  "version": "0.1.0",
-  "description": "Claude 回覆含 markdown 表格時，在回覆下方顯示按鈕：複製成圖片、複製成表格、存成 CSV、複製純文字",
+  "version": "0.2.0",
+  "description": "Claude 回覆含 markdown 表格時，在回覆下方顯示按鈕：複製成圖片、複製成表格、存成圖片或 CSV、複製純文字",
   "types": "./types/index.d.ts",
   "license": "MIT",
   "author": {

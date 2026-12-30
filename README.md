@@ -5,7 +5,7 @@ Claude Code mod 合集。加入這個 marketplace 後，可以各自選擇要安
 | Mod | 用途 |
 | --- | --- |
 | [commit-button](mods/commit-button/README.md) | 在輸入框上方顯示 Claude 建議的 commit message，按一下就在本機 commit |
-| [table-export](mods/table-export/README.md) | 回覆含 markdown 表格時，在回覆下方顯示按鈕，複製成圖片、表格或存成 CSV |
+| [table-export](mods/table-export/README.md) | 回覆含 markdown 表格時，在回覆下方顯示按鈕，複製成圖片、表格，或存成圖片檔、CSV |
 
 ## 安裝
 

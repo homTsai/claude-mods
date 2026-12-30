@@ -214,7 +214,7 @@ export function toText(table: Table): string {
 }
 
 /** 由表頭第一格與時間組成檔名，去掉檔名不允許的字元 */
-export function csvName(table: Table, now: Date): string {
+export function fileName(table: Table, now: Date, extension: 'csv' | 'png'): string {
   const base = toPlain(table.header[0] ?? '')
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -222,5 +222,5 @@ export function csvName(table: Table, now: Date): string {
   const title = [...base].slice(0, 30).join('').replace(/[. ]+$/, '')
   const two = (n: number) => String(n).padStart(2, '0')
   const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`
-  return `table-${title ? `${title}-` : ''}${stamp}.csv`
+  return `table-${title ? `${title}-` : ''}${stamp}.${extension}`
 }
