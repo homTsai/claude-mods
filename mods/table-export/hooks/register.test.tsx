@@ -1,0 +1,156 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { asciiJson } from './register'
+import { csvName, displayWidth, parseTables, splitRow, toCsv, toHtml, toPlain, toText, toTsv } from './table'
+import type { Table } from './table'
+
+const MARKDOWN = [
+  '結果如下：',
+  '',
+  '| 名稱 | 數量 | 備註 |',
+  '|:---|---:|:---:|',
+  '| **蘋果** | 12 | a, "b" |',
+  '| `x \\| y` | 3 |',
+  '',
+  '以上。',
+].join('\n')
+
+function only(markdown: string): Table {
+  const tables = parseTables(markdown)
+  expect(tables.length).toBe(1)
+  return tables[0] as Table
+}
+
+const message = (text: string, surface: 'desktop' | 'terminal' = 'desktop') =>
+  ({ plugin: 'table-export', surface, component: 'AssistantMessage', requestId: 'm1', props: { text, isFirstOfReply: true } }) as const
+
+test('解析表格：對齊、跳脫的 |、補齊缺少的欄位', () => {
+  expect(only(MARKDOWN)).toEqual({
+    header: ['名稱', '數量', '備註'],
+    align: ['left', 'right', 'center'],
+    rows: [['**蘋果**', '12', 'a, "b"'], ['`x | y`', '3', '']],
+  })
+  expect(splitRow('a | | b')).toEqual(['a', '', 'b'])
+  expect(splitRow('| a | |')).toEqual(['a', ''])
+})
+
+test('不是表格的內容不會誤判', () => {
+  expect(parseTables('```\n| a | b |\n|---|---|\n| 1 | 2 |\n```')).toEqual([])
+  expect(parseTables('a | b\n一般文字')).toEqual([])
+  expect(parseTables('| a | b |\n|---|\n')).toEqual([])
+  expect(parseTables('用 `a | b` 表示\n\n---\n')).toEqual([])
+})
+
+test('多個表格、沒有外框的表格、引言裡的表格', () => {
+  const tables = parseTables('a | b\n--|--\n1 | 2\n# 標題\n> | c |\n> |---|\n> | 3 |')
+  expect(tables.map(t => [t.header, t.rows])).toEqual([[['a', 'b'], [['1', '2']]], [['c'], [['3']]]])
+})
+
+test('行內 markdown 轉純文字', () => {
+  expect(toPlain('**粗** *斜* `a*b*` [連結](https://x.y) ~~刪~~')).toBe('粗 斜 a*b* 連結 刪')
+  expect(toPlain('snake_case_name 2 * 3 * 4 \\*x\\* A&amp;B')).toBe('snake_case_name 2 * 3 * 4 *x* A&B')
+  expect(toPlain('一<br>二')).toBe('一\n二')
+})
+
+test('HTML 會跳脫內容，只保留網址連結', () => {
+  const html = toHtml(only('| a |\n|---|\n| <script> **b** [x](https://e.com/?a=1&b=2) [f](src/a.ts) [j](javascript:x) |'))
+  expect(html).toContain('&lt;script&gt; <b>b</b> <a href="https://e.com/?a=1&amp;b=2">x</a> f j</td>')
+})
+
+test('TSV、CSV、純文字', () => {
+  const table = only(MARKDOWN)
+  expect(toTsv(table)).toBe('名稱\t數量\t備註\r\n蘋果\t12\ta, "b"\r\nx | y\t3\t')
+  expect(toCsv(table)).toBe('名稱,數量,備註\r\n蘋果,12,"a, ""b"""\r\nx | y,3,\r\n')
+  expect(toText(table)).toBe(['名稱   數量   備註', '-----  ----  ------', '蘋果     12  a, "b"', 'x | y     3'].join('\n'))
+  expect(displayWidth('中a✅')).toBe(5)
+})
+
+test('CSV 檔名去掉不允許的字元', () => {
+  const table = only('| a/b: `c`? |\n|---|\n| 1 |')
+  expect(csvName(table, new Date(2026, 0, 2, 3, 4, 5))).toBe('table-a b c-20260102-030405.csv')
+})
+
+test('傳給 PowerShell 的 JSON 只含 ASCII', () => {
+  const json = asciiJson({ text: '中文😀' })
+  expect(/^[\x20-\x7e]*$/.test(json)).toBe(true)
+  expect(JSON.parse(json)).toEqual({ text: '中文😀' })
+})
+
+test('沒有表格時不加按鈕', async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  const ui = await $.ui.mount(message('a | b 不是表格'))
+  expect(await ui.find({ type: 'Button' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('有表格時保留原回覆並顯示三顆按鈕，按下後執行對應動作', async ($, on) => {
+  const toasts: string[] = []
+  const sent: Array<{ mode: string } & Record<string, unknown>> = []
+  const files: Array<{ path: string; text: string }> = []
+  mock.clock(on, { now: 0 })
+  mock.env(on, { USERPROFILE: 'C:\\Users\\me' })
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.copy', () => ({ value: { isCopied: false, reason: 'no-clipboard' } }))
+  on('fs.exists', (_, e) => ({ value: e.path.endsWith('Downloads') }))
+  on('fs.write', (_, e) => {
+    files.push({ path: e.path, text: e.text })
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    expect(e.argv[0]).toBe('powershell.exe')
+    sent.push(JSON.parse(e.init?.stdin ?? ''))
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+
+  const ui = await $.ui.mount(message(MARKDOWN))
+  const labels = async () => (await ui.findAll({ type: 'Button' })).map(b => b.text)
+  const press = async (label: string) => {
+    const found = (await ui.findAll({ type: 'Button' })).find(b => b.text === label)
+    await ui.press({ key: found?.key ?? label })
+  }
+  expect((await ui.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
+  expect(await labels()).toEqual(['複製圖片', '複製表格', '更多'])
+
+  await press('複製圖片')
+  await press('複製表格')
+  await press('更多')
+  expect(await labels()).toEqual(['複製圖片', '複製表格', '收起', '存成 CSV', '複製純文字'])
+  await press('存成 CSV')
+  await press('複製純文字')
+
+  expect(sent.map(s => s.mode)).toEqual(['image', 'table', 'text'])
+  expect(sent[0]?.rows).toEqual([['名稱', '數量', '備註'], ['蘋果', '12', 'a, "b"'], ['x | y', '3', '']])
+  expect(files.length).toBe(1)
+  expect(files[0]?.path.replace(/\\/g, '/')).toMatch(/^C:\/Users\/me\/Downloads\/table-名稱-\d{8}-\d{6}\.csv$/)
+  expect(files[0]?.text.startsWith('\ufeff名稱,')).toBe(true)
+  expect(toasts.length).toBe(4)
+  expect(toasts.some(t => t.includes('失敗'))).toBe(false)
+
+  await press('收起')
+  expect(await labels()).toEqual(['複製圖片', '複製表格', '更多'])
+  await ui.unmount()
+})
+
+test('腳本失敗時以 toast 顯示原因', async ($, on) => {
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: 'boom\r\n', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const ui = await $.ui.mount(message(MARKDOWN))
+  const image = (await ui.findAll({ type: 'Button' }))[0]
+  await ui.press({ key: image?.key ?? '' })
+  expect(toasts).toEqual(['複製圖片失敗：boom'])
+  await ui.unmount()
+})

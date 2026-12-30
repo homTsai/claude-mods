@@ -8,6 +8,10 @@
     {
       "name": "commit-button",
       "source": "./mods/commit-button"
+    },
+    {
+      "name": "table-export",
+      "source": "./mods/table-export"
     }
   ]
 }
