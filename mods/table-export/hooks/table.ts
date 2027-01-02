@@ -224,3 +224,38 @@ export function fileName(table: Table, now: Date, extension: 'csv' | 'png'): str
   const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`
   return `table-${title ? `${title}-` : ''}${stamp}.${extension}`
 }
+
+// ---------- 選取範圍與表格的比對 ----------
+
+/** 選取文字的欄位分隔方式不固定，所以比對時忽略所有空白、`|` 與 emoji 的變體選擇符 */
+function squash(text: string): string {
+  return text.replace(/[\s|\ufe0e\ufe0f]+/g, '')
+}
+
+/** a 的結尾與 b 的開頭最長重疊幾個字元 */
+function overlap(a: string, b: string): number {
+  for (let n = Math.min(a.length, b.length); n > 0; n--) if (a.endsWith(b.slice(0, n))) return n
+  return 0
+}
+
+/** 選取文字是否包含表格的全部或一部分 */
+export function touchesTable(selection: string, table: Table): boolean {
+  const picked = squash(selection)
+  const cells = plainRows(table).flat().map(squash).filter(Boolean)
+  const whole = cells.join('')
+  if (!picked || !whole) return false
+  if (whole.includes(picked) || picked.includes(whole)) return true
+  // 從表格外選進來，或從表格裡選出去：至少要含完整的第一格或最後一格，避免湊巧同字
+  const first = Math.max(2, cells[0]?.length ?? 0)
+  const last = Math.max(2, cells[cells.length - 1]?.length ?? 0)
+  return overlap(picked, whole) >= first || overlap(whole, picked) >= last
+}
+
+/** 一則訊息有多個表格時用來分辨的名稱：第一欄標題加上編號（與回覆下方按鈕列的編號相同），標題空白時只有編號 */
+export function tableNames(tables: readonly Table[]): string[] {
+  return tables.map((t, i) => {
+    const title = [...toPlain(t.header[0] ?? '').replace(/\s+/g, ' ')]
+    const short = title.length > 20 ? `${title.slice(0, 20).join('')}…` : title.join('')
+    return short ? `${short}（表格 ${i + 1}）` : `表格 ${i + 1}`
+  })
+}

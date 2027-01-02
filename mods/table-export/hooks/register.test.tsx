@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { asciiJson } from './register'
-import { displayWidth, fileName, parseTables, splitRow, toCsv, toHtml, toPlain, toText, toTsv } from './table'
+import { displayWidth, fileName, parseTables, splitRow, tableNames, toCsv, toHtml, toPlain, toText, touchesTable, toTsv } from './table'
 import type { Table } from './table'
 
 const MARKDOWN = [
@@ -159,4 +159,66 @@ test('腳本失敗時以 toast 顯示原因', async ($, on) => {
   await ui.press({ key: image?.key ?? '' })
   expect(toasts).toEqual(['複製圖片失敗：boom'])
   await ui.unmount()
+})
+
+const TWO = '前言\n\n| 水果 | 數量 |\n|---|---|\n| **蘋果** | 12 |\n| 香蕉 | 5 |\n\n中間\n\n| 城市 | 天氣 |\n|---|---|\n| 台北 | ⚠️ 雨 |\n\n結尾'
+
+test('選取文字比對表格，忽略欄位分隔方式', () => {
+  const [fruit, city] = parseTables(TWO) as [Table, Table]
+  const hits = (text: string) => [touchesTable(text, fruit), touchesTable(text, city)]
+  expect(hits('水果\t數量\n蘋果\t12\n香蕉\t5')).toEqual([true, false])
+  expect(hits('蘋果\n\n12\n\n香蕉')).toEqual([true, false])
+  expect(hits('台北 ⚠ 雨')).toEqual([false, true])
+  expect(hits('前言\n水果\t數量\n蘋果')).toEqual([true, false])
+  expect(hits('⚠️ 雨\n結尾')).toEqual([false, true])
+  expect(hits('香蕉\t5\n中間\n城市\t天氣')).toEqual([true, true])
+  expect(hits('12\n香蕉\t5\n中間\n城市\t天氣\n台北')).toEqual([true, true])
+  expect(hits(TWO.replace(/[*|-]/g, ' '))).toEqual([true, true])
+  expect(hits('中間')).toEqual([false, false])
+  expect(hits('  ')).toEqual([false, false])
+})
+
+test('表格名稱：一律加上編號，標題空白時只有編號', () => {
+  const table = (title: string): Table => ({ header: [title], align: ['left'], rows: [] })
+  expect(tableNames([table('項目'), table(''), table('項目'), table('**城市**')])).toEqual(['項目（表格 1）', '表格 2', '項目（表格 3）', '城市（表格 4）'])
+})
+
+test('右鍵選單：依選取範圍列出表格', async ($, on) => {
+  const sent: Array<{ mode: string; rows?: string[][] }> = []
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.run', (_, e) => {
+    sent.push(JSON.parse(e.init?.stdin ?? ''))
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  const drawn = await $.ui.mount(message(TWO))
+  const single = await $.ui.mount({ ...message(MARKDOWN), requestId: 'm2' })
+
+  const menu = async (props: { row?: { component: 'AssistantMessage'; requestId: string }; selection?: { text: string; requestId?: string } }) => {
+    const ui = await $.ui.mount({ plugin: 'table-export', surface: 'desktop', component: 'ContextMenu', props })
+    const buttons = await ui.findAll({ type: 'Button' })
+    return { ui, labels: buttons.map(b => b.text) }
+  }
+  const row = { component: 'AssistantMessage', requestId: 'm1' } as const
+
+  const all = await menu({ row })
+  expect(all.labels).toEqual(['複製表格圖片：水果（表格 1）', '複製表格：水果（表格 1）', '複製表格圖片：城市（表格 2）', '複製表格：城市（表格 2）'])
+  await all.ui.unmount()
+
+  const some = await menu({ row, selection: { text: '台北', requestId: 'm1' } })
+  expect(some.labels).toEqual(['複製表格圖片：城市（表格 2）', '複製表格：城市（表格 2）'])
+  await some.ui.press({ key: 'menu-image:1' })
+  expect(sent[0]?.rows).toEqual([['城市', '天氣'], ['台北', '⚠️ 雨']])
+  await some.ui.unmount()
+
+  const one = await menu({ row: { ...row, requestId: 'm2' } })
+  expect(one.labels).toEqual(['複製表格圖片', '複製表格'])
+  await one.ui.unmount()
+
+  for (const props of [{ row, selection: { text: '中間' } }, { row: { ...row, requestId: 'none' } }, {}]) {
+    const none = await menu(props)
+    expect(none.labels).toEqual([])
+    await none.ui.unmount()
+  }
+  await drawn.unmount()
+  await single.unmount()
 })

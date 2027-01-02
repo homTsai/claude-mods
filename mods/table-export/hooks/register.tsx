@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register, RenderSurface } from 'claude-code'
 
-import { fileName, parseTables, plainRows, toCsv, toHtml, toPlain, toText, toTsv } from './table'
+import { fileName, parseTables, plainRows, tableNames, toCsv, toHtml, toPlain, toText, touchesTable, toTsv } from './table'
 import type { Table } from './table'
 
 /**
@@ -10,6 +10,7 @@ import type { Table } from './table'
  * - 複製圖片：由 scripts/clipboard.ps1 以 WPF 畫成白底圖片，放進剪貼簿。
  * - 複製表格：同一支腳本把 HTML 與 TSV 一起放進剪貼簿，Word／Excel／試算表各取所需。
  * - 更多：展開「存成圖片」「存成 CSV」與「複製純文字」。
+ * - 右鍵選單（桌面版）：在含表格的回覆上提供「複製表格圖片」與「複製表格」；有選取文字時只列出選到的表格。
  */
 
 const expanded = atom({ plugin: 'table-export', key: 'expanded' } as const, [])
@@ -87,39 +88,73 @@ function tableId(requestId: string, index: number, table: Table): string {
   return `${requestId}:${index}:${(hash >>> 0).toString(36)}`
 }
 
+/** 執行動作並以 toast 回報結果 */
+function act($: Ctx, label: string, run: (surface: RenderSurface) => Promise<string>) {
+  return async (press: { surface: RenderSurface }) => {
+    try {
+      $.ui.toast(await run(press.surface))
+    } catch (err) {
+      $.ui.toast(`${label}失敗：${reason(err)}`, { timeoutMs: 8000 })
+    }
+  }
+}
+
+function copyImageAction($: Ctx, table: Table) {
+  return act($, '複製圖片', async () => {
+    await runScript($, { mode: 'image', rows: plainRows(table), align: table.align })
+    return '已複製表格圖片'
+  })
+}
+
+function copyTableAction($: Ctx, table: Table) {
+  return act($, '複製表格', async () => {
+    await runScript($, { mode: 'table', html: toHtml(table), text: toTsv(table) })
+    return '已複製表格'
+  })
+}
+
+/** 記住的訊息數上限，超過時從最舊的開始丟 */
+const MAX_SEEN = 1000
+
+/** 畫過的訊息文字，以 requestId 為鍵；右鍵選單只拿得到 requestId，要靠這裡找回表格 */
+const seen = new Map<string, string[]>()
+/** 問過右鍵選單的訊息：內容改變時要讓快取的選單失效 */
+const asked = new Set<string>()
+
+function remember($: Ctx, requestId: string, text: string): void {
+  const texts = seen.get(requestId) ?? []
+  if (texts.includes(text)) return
+  // 串流中的文字會越來越長，取代較短的舊版；同一則訊息的其他區塊則另外保留
+  const kept = texts.filter(t => !text.startsWith(t))
+  seen.delete(requestId)
+  seen.set(requestId, [...kept, text])
+  if (seen.size > MAX_SEEN) {
+    const oldest = seen.keys().next().value
+    if (oldest !== undefined) {
+      seen.delete(oldest)
+      asked.delete(oldest)
+    }
+  }
+  if (asked.has(requestId)) $.ui.invalidate('ui.render')
+}
+
 export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const drawn = await next(e)
     if (e.props.isSummary || !e.props.text.includes('|')) return drawn
     const tables = parseTables(e.props.text)
     if (!tables.length) return drawn
+    remember($, e.requestId, e.props.text)
 
     const open: string[] = await read($, expanded)
     const { Box, Button, Text } = $.ui.resolve(e)
 
-    /** 執行動作並以 toast 回報結果 */
-    const act = (label: string, run: (surface: RenderSurface) => Promise<string>) => async (press: { surface: RenderSurface }) => {
-      try {
-        $.ui.toast(await run(press.surface))
-      } catch (err) {
-        $.ui.toast(`${label}失敗：${reason(err)}`, { timeoutMs: 8000 })
-      }
-    }
-
     const bars = tables.map((table, i) => {
       const id = tableId(e.requestId, i, table)
       const isOpen = open.includes(id)
-      const copyImage = act('複製圖片', async () => {
-        await runScript($, { mode: 'image', rows: plainRows(table), align: table.align })
-        return '已複製表格圖片'
-      })
-      const copyTable = act('複製表格', async () => {
-        await runScript($, { mode: 'table', html: toHtml(table), text: toTsv(table) })
-        return '已複製表格'
-      })
-      const savePng = act('存成圖片', async () => `已儲存 ${await saveImage($, table)}`)
-      const save = act('存成 CSV', async () => `已儲存 ${await saveCsv($, table)}`)
-      const copyPlain = act('複製純文字', async surface => {
+      const savePng = act($, '存成圖片', async () => `已儲存 ${await saveImage($, table)}`)
+      const save = act($, '存成 CSV', async () => `已儲存 ${await saveCsv($, table)}`)
+      const copyPlain = act($, '複製純文字', async surface => {
         await copyText($, toText(table), surface)
         return '已複製純文字表格'
       })
@@ -130,10 +165,10 @@ export const register: Register = on => {
       return (
         <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap="xs">
           {tables.length > 1 ? <Text dimColor>{`表格 ${i + 1}：${toPlain(table.header[0] ?? '').slice(0, 20)}`}</Text> : null}
-          <Button key={`image:${id}`} onPress={copyImage}>
+          <Button key={`image:${id}`} onPress={copyImageAction($, table)}>
             複製圖片
           </Button>
-          <Button key={`table:${id}`} onPress={copyTable}>
+          <Button key={`table:${id}`} onPress={copyTableAction($, table)}>
             複製表格
           </Button>
           <Button key={`more:${id}`} onPress={toggle}>
@@ -162,6 +197,34 @@ export const register: Register = on => {
       <Box flexDirection="column" rowGap="xs">
         {drawn}
         {bars}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'ContextMenu' }, ($, e, next) => {
+    const { row, selection } = e.props
+    // 選取範圍跨越多則訊息時沒有 requestId，改看右鍵點到的那一則
+    const requestId = selection?.requestId ?? row?.requestId
+    if (requestId === undefined) return next(e)
+    asked.add(requestId)
+    const tables = (seen.get(requestId) ?? []).flatMap(parseTables)
+    const names = tableNames(tables)
+    const picked = tables
+      .map((table, i) => ({ table, i, suffix: tables.length > 1 ? `：${names[i] ?? ''}` : '' }))
+      .filter(({ table }) => !selection?.text.trim() || touchesTable(selection.text, table))
+    if (!picked.length) return next(e)
+
+    const { Box, Button } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {picked.flatMap(({ table, i, suffix }) => [
+          <Button key={`menu-image:${i}`} onPress={copyImageAction($, table)}>
+            {`複製表格圖片${suffix}`}
+          </Button>,
+          <Button key={`menu-table:${i}`} onPress={copyTableAction($, table)}>
+            {`複製表格${suffix}`}
+          </Button>,
+        ])}
       </Box>
     )
   })
