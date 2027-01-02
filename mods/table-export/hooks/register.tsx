@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register, RenderSurface } from 'claude-code'
 
 import type { Action, Choice } from '../types'
-import { fileName, parseTables, plainRows, tableNames, toCsv, toHtml, toPlain, toText, touchesTable, toTsv } from './table'
+import { fileName, parseTables, plainRows, tableNames, toCsv, toHtml, toJson, toPlain, toText, touchesTable, toTsv } from './table'
 import type { Table } from './table'
 
 /**
@@ -11,7 +11,7 @@ import type { Table } from './table'
  *
  * - 複製圖片：由 scripts/clipboard.ps1 以 WPF 畫成白底圖片，放進剪貼簿。
  * - 複製表格：同一支腳本把 HTML 與 TSV 一起放進剪貼簿，Word／Excel／試算表各取所需。
- * - 其他動作：存成圖片、存成 CSV、複製純文字。
+ * - 其他動作：存成圖片、存成 CSV、複製純文字、複製為 JSON。
  * - 右鍵選單（桌面版）：在含表格的回覆上提供「複製表格圖片」與「複製表格」；有選取文字時只列出選到的表格。
  */
 
@@ -24,6 +24,7 @@ const ACTIONS: ReadonlyArray<{ value: Action; label: string }> = [
   { value: 'save-image', label: '存成圖片' },
   { value: 'save-csv', label: '存成 CSV' },
   { value: 'copy-text', label: '複製純文字' },
+  { value: 'copy-json', label: '複製為 JSON' },
 ]
 
 const DEFAULT_CHOICE: Choice = { table: 0, action: 'copy-image' }
@@ -117,6 +118,9 @@ async function perform($: Ctx, action: Action, table: Table, surface: RenderSurf
     case 'copy-text':
       await copyText($, toText(table), surface)
       return '已複製純文字表格'
+    case 'copy-json':
+      await copyText($, toJson(table), surface)
+      return '已複製 JSON'
   }
 }
 

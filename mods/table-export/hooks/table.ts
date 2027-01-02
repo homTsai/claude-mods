@@ -177,6 +177,29 @@ export function toCsv(table: Table): string {
     .join('')
 }
 
+/** JSON 的 key：標題轉成單行純文字，空白的補成「欄位 N」，重複的加上 _2、_3… 以免互相覆蓋 */
+function jsonKeys(header: readonly string[]): string[] {
+  const used = new Set<string>()
+  return header.map((cell, i) => {
+    const base = toPlain(cell).replace(/\s+/g, ' ') || `欄位 ${i + 1}`
+    let key = base
+    for (let n = 2; used.has(key); n++) key = `${base}_${n}`
+    used.add(key)
+    return key
+  })
+}
+
+/** 物件陣列：每列一個物件，以標題為 key，值一律是字串（避免 007 之類的內容被改掉） */
+export function toJson(table: Table): string {
+  const keys = jsonKeys(table.header)
+  // 自行組字串而不先建物件：JS 物件會把 2024 這類整數 key 排到最前面，打亂欄位順序
+  const rows = table.rows.map(row => {
+    const fields = keys.map((key, i) => `    ${JSON.stringify(key)}: ${JSON.stringify(toPlain(row[i] ?? ''))}`)
+    return `  {\n${fields.join(',\n')}\n  }`
+  })
+  return rows.length ? `[\n${rows.join(',\n')}\n]` : '[]'
+}
+
 /** 等寬字型下的顯示寬度：中日韓全形字與 emoji 算 2 */
 export function displayWidth(text: string): number {
   let width = 0

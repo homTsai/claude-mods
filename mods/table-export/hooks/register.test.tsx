@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { asciiJson } from './register'
-import { displayWidth, fileName, parseTables, splitRow, tableNames, toCsv, toHtml, toPlain, toText, touchesTable, toTsv } from './table'
+import { displayWidth, fileName, parseTables, splitRow, tableNames, toCsv, toHtml, toJson, toPlain, toText, touchesTable, toTsv } from './table'
 import type { Table } from './table'
 
 const MARKDOWN = [
@@ -65,6 +65,18 @@ test('TSV、CSV、純文字', () => {
   expect(displayWidth('中a✅')).toBe(5)
   expect(displayWidth('⚠️')).toBe(2)
   expect(displayWidth('✅\ufe0f')).toBe(2)
+})
+
+test('JSON：每列一個物件，以標題為 key', () => {
+  expect(JSON.parse(toJson(only(MARKDOWN)))).toEqual([
+    { 名稱: '蘋果', 數量: '12', 備註: 'a, "b"' },
+    { 名稱: 'x | y', 數量: '3', 備註: '' },
+  ])
+  // 空白與重複的標題不會遺失欄位，數字標題維持原本的欄位順序
+  expect(toJson(only('| 項目 | 2024 | | 項目 |\n|---|---|---|---|\n| a<br>b | 007 | c | d |'))).toBe(
+    '[\n  {\n    "項目": "a\\nb",\n    "2024": "007",\n    "欄位 3": "c",\n    "項目_2": "d"\n  }\n]',
+  )
+  expect(toJson(only('| a |\n|---|'))).toBe('[]')
 })
 
 test('檔名去掉不允許的字元', () => {
@@ -131,21 +143,23 @@ test('單一表格：保留原回覆，顯示動作選單與匯出，預設複�
   await run('save-image')
   await run('save-csv')
   await run('copy-text')
+  await run('copy-json')
 
-  expect(sent.map(s => s.mode)).toEqual(['image', 'table', 'image', 'text'])
+  expect(sent.map(s => s.mode)).toEqual(['image', 'table', 'image', 'text', 'text'])
+  expect(JSON.parse(String(sent[4]?.text))[0]).toEqual({ 名稱: '蘋果', 數量: '12', 備註: 'a, "b"' })
   expect(sent[0]?.file).toBeUndefined()
   expect(sent[2]?.file).toMatch(/^C:\/Users\/me\/Downloads\/table-名稱-\d{8}-\d{6}\.png$/)
   expect(sent[0]?.rows).toEqual([['名稱', '數量', '備註'], ['蘋果', '12', 'a, "b"'], ['x | y', '3', '']])
   expect(files.length).toBe(1)
   expect(files[0]?.path.replace(/\\/g, '/')).toMatch(/^C:\/Users\/me\/Downloads\/table-名稱-\d{8}-\d{6}\.csv$/)
   expect(files[0]?.text.startsWith('\ufeff名稱,')).toBe(true)
-  expect(toasts.length).toBe(5)
+  expect(toasts.length).toBe(6)
   expect(toasts.some(t => t.includes('失敗'))).toBe(false)
 
   // 沒有再改選單時，沿用上次選的動作
   await run()
-  expect(sent.length).toBe(5)
-  expect(sent[4]?.mode).toBe('text')
+  expect(sent.length).toBe(6)
+  expect(sent[5]?.text).toBe(sent[4]?.text)
   await ui.unmount()
 })
 

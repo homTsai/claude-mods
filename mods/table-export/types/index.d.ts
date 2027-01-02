@@ -2,7 +2,7 @@
 export type ReplyId = string
 
 /** 可以對表格執行的動作 */
-export type Action = 'copy-image' | 'copy-table' | 'save-image' | 'save-csv' | 'copy-text'
+export type Action = 'copy-image' | 'copy-table' | 'save-image' | 'save-csv' | 'copy-text' | 'copy-json'
 
 /** 下拉選單目前選的項目；table 是表格在該則回覆中的順序，從 0 開始 */
 export type Choice = { table: number; action: Action }
