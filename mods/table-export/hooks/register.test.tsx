@@ -89,7 +89,7 @@ test('沒有表格時不加按鈕', async ($, on) => {
   await ui.unmount()
 })
 
-test('有表格時保留原回覆並顯示三顆按鈕，按下後執行對應動作', async ($, on) => {
+test('單一表格：保留原回覆，顯示動作選單與匯出，預設複製圖片', async ($, on) => {
   const toasts: string[] = []
   const sent: Array<{ mode: string } & Record<string, unknown>> = []
   const files: Array<{ path: string; text: string }> = []
@@ -116,21 +116,21 @@ test('有表格時保留原回覆並顯示三顆按鈕，按下後執行對應�
   })
 
   const ui = await $.ui.mount(message(MARKDOWN))
-  const labels = async () => (await ui.findAll({ type: 'Button' })).map(b => b.text)
-  const press = async (label: string) => {
-    const found = (await ui.findAll({ type: 'Button' })).find(b => b.text === label)
-    await ui.press({ key: found?.key ?? label })
+  const keyOf = async (type: 'Button' | 'Select', start: string) =>
+    (await ui.findAll({ type })).map(x => x.key ?? '').find(k => k.startsWith(start)) ?? ''
+  const run = async (action?: string) => {
+    if (action) await ui.select({ key: await keyOf('Select', 'action:'), value: action })
+    await ui.press({ key: await keyOf('Button', 'export:') })
   }
   expect((await ui.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
-  expect(await labels()).toEqual(['複製圖片', '複製表格', '更多'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['匯出'])
+  expect((await ui.findAll({ type: 'Select' })).length).toBe(1)
 
-  await press('複製圖片')
-  await press('複製表格')
-  await press('更多')
-  expect(await labels()).toEqual(['複製圖片', '複製表格', '收起', '存成圖片', '存成 CSV', '複製純文字'])
-  await press('存成圖片')
-  await press('存成 CSV')
-  await press('複製純文字')
+  await run()
+  await run('copy-table')
+  await run('save-image')
+  await run('save-csv')
+  await run('copy-text')
 
   expect(sent.map(s => s.mode)).toEqual(['image', 'table', 'image', 'text'])
   expect(sent[0]?.file).toBeUndefined()
@@ -142,8 +142,10 @@ test('有表格時保留原回覆並顯示三顆按鈕，按下後執行對應�
   expect(toasts.length).toBe(5)
   expect(toasts.some(t => t.includes('失敗'))).toBe(false)
 
-  await press('收起')
-  expect(await labels()).toEqual(['複製圖片', '複製表格', '更多'])
+  // 沒有再改選單時，沿用上次選的動作
+  await run()
+  expect(sent.length).toBe(5)
+  expect(sent[4]?.mode).toBe('text')
   await ui.unmount()
 })
 
@@ -181,6 +183,26 @@ test('選取文字比對表格，忽略欄位分隔方式', () => {
 test('表格名稱：一律加上編號，標題空白時只有編號', () => {
   const table = (title: string): Table => ({ header: [title], align: ['left'], rows: [] })
   expect(tableNames([table('項目'), table(''), table('項目'), table('**城市**')])).toEqual(['項目（表格 1）', '表格 2', '項目（表格 3）', '城市（表格 4）'])
+})
+
+test('多個表格：先選表格再匯出，各則回覆的選擇互不影響', async ($, on) => {
+  const sent: Array<{ mode: string; rows?: string[][] }> = []
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.run', (_, e) => {
+    sent.push(JSON.parse(e.init?.stdin ?? ''))
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  const first = await $.ui.mount(message(TWO))
+  const second = await $.ui.mount({ ...message(TWO), requestId: 'm2' })
+  const run = async (ui: typeof first) => ui.press({ key: (await ui.findAll({ type: 'Button' }))[0]?.key ?? '' })
+
+  expect(JSON.stringify(await first.drawn())).toContain('表格 2：城市')
+  await first.select({ key: (await first.findAll({ type: 'Select' }))[0]?.key ?? '', value: '1' })
+  await run(first)
+  await run(second)
+  expect(sent.map(s => [s.mode, s.rows?.[0]?.[0]])).toEqual([['image', '城市'], ['image', '水果']])
+  await first.unmount()
+  await second.unmount()
 })
 
 test('右鍵選單：依選取範圍列出表格', async ($, on) => {
